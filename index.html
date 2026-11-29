@@ -100,6 +100,8 @@ a.pill.shortlist { background: var(--shortlist-bg); color: var(--shortlist-fg); 
 .facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: .5rem .9rem; margin: 0; }
 .facts dt { font-size: .82rem; color: var(--muted); }
 .facts dd { margin: 0; font-weight: 700; overflow-wrap: anywhere; }
+.rank { display: inline-block; min-width: 2.2em; text-align: center; margin-right: .45rem; padding: 0 .4rem; border-radius: 8px; background: var(--accent); color: var(--accent-fg); font-size: .95em; }
+.rank-note { margin: 0; background: var(--accent-soft); border-radius: 10px; padding: .55rem .75rem; overflow-wrap: anywhere; }
 .alert { margin: 0; color: var(--warn); font-weight: 700; font-size: .95rem; }
 .actions { display: flex; flex-wrap: wrap; gap: .6rem; align-items: center; }
 .btn { font: inherit; font-size: .95rem; display: inline-flex; align-items: center; min-height: 44px; padding: .35rem .9rem; border-radius: 10px; border: 1px solid var(--line); background: none; color: var(--fg); cursor: pointer; text-decoration: none; }
@@ -180,6 +182,7 @@ footer { color: var(--muted); font-size: .85rem; max-width: 80ch; }
     <div class="fields">
       <div class="field"><label for="fSort">Sort by</label>
         <select id="fSort">
+          <option value="rank">Your ranking (Interested flats)</option>
           <option value="distance">Closest to N1 5DH</option>
           <option value="transit">Quickest tube or train to office</option>
           <option value="bike">Quickest bike to office</option>
@@ -239,7 +242,9 @@ const store = {
 
 let flats = [], blocks = [], stars = new Set(store.get("stars", [])), db = null, noteText = "";
 let loaded = false, tab = store.get("tab", "all"), shown = PAGE, canWrite = true;
-let decisions = store.get("decisions", {}), page = store.get("page", "flats");
+let decisions = store.get("decisions", {}), page = store.get("page", "flats"), ranks = {};
+const rankOf = f => ranks[f.id] || (f.rank ? { rank: f.rank, note: f.rankNote } : null);
+const sortFor = p => store.get("fSort-" + p, p === "interested" ? "rank" : store.get("fSort", "distance"));
 const opened = new Set(), commenting = new Set(), drafts = {};
 const PAGES = [["flats", "All flats"], ["interested", "Interested"], ["not", "Not interested"]];
 const TRACKER_URL = "https://claude.ai/artifact/1dr7jtpF2cbYc2ukar5Eeo";
@@ -318,6 +323,7 @@ function sortValue(f, key) {
     case "bike": return f.bikeMins ?? null;
     case "price": return f.price ?? null;
     case "ppsf": return ppsf(f);
+    case "rank": return decisions[f.id]?.decision === "interested" ? rankOf(f)?.rank ?? null : null;
     default: return distance(f);
   }
 }
@@ -361,10 +367,11 @@ function card(f) {
   const pick = (value, label) => `<button type="button" class="btn pick" data-fid="${value}-${esc(f.id)}" data-decide="${value}">${label}</button>`;
   const choices = !dec.decision ? pick("interested", "Interested") + pick("not", "Not interested")
     : (dec.decision === "interested" ? pick("not", "Move to Not interested") : pick("interested", "Move to Interested")) + pick("", "Back to all flats");
+  const rk = dec.decision === "interested" ? rankOf(f) : null;
   const floorUnknown = !f.floor || /not stated|confirm/i.test(f.floor);
   return `<article class="card${isRejected(f) ? " rej" : ""}" data-id="${esc(f.id)}">
     <div class="head">
-      <h3 class="title">${url ? `<a href="${esc(url)}" target="_blank" rel="noopener">${esc(f.street)}</a>` : esc(f.street)}</h3>
+      <h3 class="title">${rk ? `<span class="rank" aria-label="Rank ${rk.rank}">#${rk.rank}</span>` : ""}${url ? `<a href="${esc(url)}" target="_blank" rel="noopener">${esc(f.street)}</a>` : esc(f.street)}</h3>
       ${url ? `<a class="pill ${statusClass(f)}" href="${esc(url)}" target="_blank" rel="noopener" aria-label="${esc(f.status)}: open the listing for ${esc(f.street)}">${esc(f.status)}</a>`
         : `<span class="pill ${statusClass(f)}">${orNone(f.status)}</span>`}
       <span class="place">${esc(place)}</span>
@@ -384,6 +391,7 @@ function card(f) {
       ${fact("Floor", f.floor)}${fact("Size", f.sqft ? f.sqft + " sq ft" : "")}${fact("Per sq ft", p ? gbp(p) : "")}
       ${fact("Building", f.buildingType)}${fact("Tenure", f.tenure)}
     </dl>
+    ${rk?.note ? `<p class="rank-note"><b>Why #${rk.rank}:</b> ${esc(rk.note)}</p>` : ""}
     ${f.listingState && !/live/i.test(f.listingState) ? `<p class="alert">${esc(f.listingState)}</p>` : ""}
     ${floorUnknown ? `<p class="alert">Floor not confirmed.</p>` : ""}
     ${hit ? `<p class="alert">Matches the reject list: ${esc(hit.name)}.</p>` : ""}
@@ -449,7 +457,8 @@ function refreshFilters() {
 }
 
 /* Controls */
-$("fSort").value = store.get("fSort", "distance");
+$("fSort").value = sortFor(page);
+$("fSort").addEventListener("change", e => store.set("fSort-" + page, e.target.value));
 ["fTransit", "fBike"].forEach(id => { $(id).value = store.get(id, ""); });
 ["fSort", "fArea", "fZone", "fType", "fTransit", "fBike"].forEach(id => $(id).addEventListener("change", e => { store.set(id, e.target.value); shown = PAGE; render(); }));
 ["fGround", "fRejected", "fGone", "fStarred"].forEach(id => {
@@ -470,7 +479,7 @@ $("filterToggle").addEventListener("click", e => {
 $("nav").addEventListener("click", e => {
   const b = e.target.closest("[data-page]");
   if (!b) return;
-  page = b.dataset.page; store.set("page", page); shown = PAGE; render();
+  page = b.dataset.page; store.set("page", page); shown = PAGE; $("fSort").value = sortFor(page); render();
   $("page-" + page)?.focus();
 });
 async function saveDecision(id, patch) {
@@ -654,7 +663,7 @@ render();
 (async () => {
   db = await window.claude?.use?.("db") ?? null;
   if (document.documentElement.dataset.site === "public") {
-    canWrite = false; tab = "all"; page = "flats";
+    canWrite = false; tab = "all"; page = "flats"; $("fSort").value = sortFor(page);
     try {
       const d = await (await fetch("data.json", { cache: "no-store" })).json();
       flats = d.flats; decisions = d.decisions || {}; blocks = d.blocks || []; noteText = d.note || "";
@@ -688,6 +697,7 @@ render();
   db.collection("blocks").onSnapshot(s => { blocks = s.docs.map(d => d.data()); schedule(); }, () => {});
   db.collection("stars").onSnapshot(s => { stars = new Set(s.docs.map(d => d.id)); schedule(); }, () => {});
   db.collection("decisions").onSnapshot(s => { decisions = Object.fromEntries(s.docs.map(d => [d.id, { ...d.data() }])); schedule(); }, () => {});
+  db.doc("meta/ranks").onSnapshot(s => { ranks = s.exists ? (s.data().ranks || {}) : {}; schedule(); }, () => {});
   db.doc("meta/dataset").onSnapshot(s => { noteText = s.exists ? String(s.data().note || "") : ""; schedule(); }, () => {});
 })();
 </script>
