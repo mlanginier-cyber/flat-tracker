@@ -102,6 +102,26 @@ a.pill.shortlist { background: var(--shortlist-bg); color: var(--shortlist-fg); 
 .facts dd { margin: 0; font-weight: 700; overflow-wrap: anywhere; }
 .rank { display: inline-block; min-width: 2.2em; text-align: center; margin-right: .45rem; padding: 0 .4rem; border-radius: 8px; background: var(--accent); color: var(--accent-fg); font-size: .95em; }
 .rank-note { margin: 0; background: var(--accent-soft); border-radius: 10px; padding: .55rem .75rem; overflow-wrap: anywhere; }
+.updates { margin: 1rem 0 2rem; }
+.updates .u-sub, .updates .u-meta, .updates .u-agent { color: var(--muted); }
+.updates .u-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: .6rem; margin: .8rem 0 1.4rem; }
+.updates .u-stat { border: 1px solid var(--line); border-radius: 12px; padding: .6rem .8rem; background: var(--surface); }
+.updates .u-stat b { display: block; font-size: 1.5rem; line-height: 1.1; }
+.updates .u-h { font-size: 1.2rem; margin: 1.6rem 0 .6rem; }
+.updates .u-card { border: 1px solid var(--line); border-radius: 12px; padding: .8rem 1rem; margin-bottom: .7rem; background: var(--surface); }
+.updates .u-top { display: flex; flex-wrap: wrap; gap: .3rem .8rem; align-items: baseline; }
+.updates .u-top h4 { margin: 0; font-size: 1.08rem; }
+.updates .u-top a { color: inherit; }
+.updates .u-pill { font-size: .82rem; font-weight: 700; padding: .1rem .6rem; border-radius: 999px; margin-left: auto; white-space: nowrap; background: var(--soft); }
+.updates .u-ok { background: var(--open-bg); color: var(--open-fg); }
+.updates .u-warn { background: var(--check-bg); color: var(--check-fg); }
+.updates .u-bad { background: var(--reject-bg); color: var(--reject-fg); }
+.updates .u-act { background: var(--accent-soft); color: var(--fg); }
+.updates .u-next { margin: .5rem 0 0; padding: .5rem .7rem; border-radius: 8px; background: var(--accent-soft); }
+.updates .u-flag { margin: .5rem 0 0; padding: .5rem .7rem; border-radius: 8px; background: var(--reject-bg); color: var(--reject-fg); }
+.updates table { width: 100%; border-collapse: collapse; border: 1px solid var(--line); }
+.updates th, .updates td { text-align: left; padding: .45rem .7rem; border-bottom: 1px solid var(--line); vertical-align: top; }
+.updates td .u-pill { margin-left: 0; }
 .alert { margin: 0; color: var(--warn); font-weight: 700; font-size: .95rem; }
 .actions { display: flex; flex-wrap: wrap; gap: .6rem; align-items: center; }
 .btn { font: inherit; font-size: .95rem; display: inline-flex; align-items: center; min-height: 44px; padding: .35rem .9rem; border-radius: 10px; border: 1px solid var(--line); background: none; color: var(--fg); cursor: pointer; text-decoration: none; }
@@ -151,7 +171,6 @@ footer { color: var(--muted); font-size: .85rem; max-width: 80ch; }
     <div>
       <h1>London Flat Tracker</h1>
       <p class="sub">2-bed period flats in zones 1 and 2, with the journey to the office at EC2A 2FA. Budget £550k. Best value at £500k or less.</p>
-      <p class="sub"><a href="updates.html">Agent and broker updates</a></p>
     </div>
     <div class="prefs">
       <div class="seg" role="group" aria-label="Colour theme">
@@ -175,6 +194,7 @@ footer { color: var(--muted); font-size: .85rem; max-width: 80ch; }
   </section>
 
   <nav class="nav" id="nav" aria-label="Pages"></nav>
+  <section class="updates" id="updatesBox" aria-label="Agent updates" hidden></section>
   <div class="tabs" id="tabs" role="group" aria-label="Show flats by status"></div>
   <p class="note" id="datasetNote" hidden></p>
 
@@ -247,7 +267,8 @@ let decisions = store.get("decisions", {}), page = store.get("page", "flats"), r
 const rankOf = f => ranks[f.id] || (f.rank ? { rank: f.rank, note: f.rankNote } : null);
 const sortFor = p => store.get("fSort-" + p, p === "interested" ? "rank" : store.get("fSort", "distance"));
 const opened = new Set(), commenting = new Set(), drafts = {};
-const PAGES = [["flats", "All flats"], ["interested", "Interested"], ["not", "Not interested"]];
+const PAGES = [["flats", "All flats"], ["interested", "Interested"], ["not", "Not interested"], ["updates", "Agent updates"]];
+let updatesHtml = "";
 const TRACKER_URL = "https://claude.ai/artifact/1dr7jtpF2cbYc2ukar5Eeo";
 
 /* Display preferences */
@@ -418,7 +439,7 @@ function renderTabs() {
   const live = undecided.filter(f => !isRejected(f));
   const n = key => key === "all" ? live.length : undecided.filter(f => statusClass(f) === key).length;
   const pageCount = key => key === "flats" ? live.length : flats.filter(f => decisions[f.id]?.decision === key).length;
-  $("nav").innerHTML = PAGES.map(([k, l]) => `<button type="button" id="page-${k}" data-page="${k}" aria-pressed="${page === k}">${l} (${pageCount(k)})</button>`).join("");
+  $("nav").innerHTML = PAGES.filter(([k]) => k !== "updates" || updatesHtml).map(([k, l]) => `<button type="button" id="page-${k}" data-page="${k}" aria-pressed="${page === k}">${l}${k === "updates" ? "" : ` (${pageCount(k)})`}</button>`).join("");
   $("tabs").hidden = page !== "flats";
   $("lGround").hidden = $("lRejected").hidden = $("lGone").hidden = page !== "flats";
   $("handoffBtn").hidden = !canWrite;
@@ -446,6 +467,12 @@ function render() {
   $("blockBox").hidden = !blocks.length;
   $("blockTitle").textContent = `Council and estate blocks not to re-add (${blocks.length})`;
   $("blockList").textContent = blocks.map(b => b.name).sort().join(", ");
+  const upd = page === "updates";
+  if (upd && !updatesHtml) { page = "flats"; return render(); }
+  $("updatesBox").hidden = !upd;
+  if (upd && $("updatesBox").dataset.src !== updatesHtml) { $("updatesBox").innerHTML = updatesHtml; $("updatesBox").dataset.src = updatesHtml; }
+  ["filterToggle", "count", "rows"].forEach(id => { $(id).hidden = upd; });
+  if (upd) { $("filterBox").classList.remove("show"); $("empty").hidden = true; $("loadMore").hidden = true; $("tabs").hidden = true; $("blockBox").hidden = true; }
   if (focus.startsWith("tab:")) $("tab-" + focus.slice(4))?.focus();
   else if (focus) document.querySelector(`[data-fid="${CSS.escape(focus)}"]`)?.focus();
 }
@@ -698,6 +725,7 @@ render();
   db.collection("blocks").onSnapshot(s => { blocks = s.docs.map(d => d.data()); schedule(); }, () => {});
   db.collection("stars").onSnapshot(s => { stars = new Set(s.docs.map(d => d.id)); schedule(); }, () => {});
   db.collection("decisions").onSnapshot(s => { decisions = Object.fromEntries(s.docs.map(d => [d.id, { ...d.data() }])); schedule(); }, () => {});
+  db.doc("meta/updates").onSnapshot(s => { updatesHtml = s.exists ? String(s.data().html || "") : ""; schedule(); }, () => {});
   db.doc("meta/ranks").onSnapshot(s => { ranks = s.exists ? (s.data().ranks || {}) : {}; schedule(); }, () => {});
   db.doc("meta/dataset").onSnapshot(s => { noteText = s.exists ? String(s.data().note || "") : ""; schedule(); }, () => {});
 })();
