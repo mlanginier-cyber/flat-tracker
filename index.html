@@ -224,6 +224,7 @@ footer { color: var(--muted); font-size: .85rem; max-width: 80ch; }
       <label class="check" id="lGround"><input type="checkbox" id="fGround"> Show ground floor</label>
       <label class="check" id="lRejected"><input type="checkbox" id="fRejected"> Show rejected</label>
       <label class="check" id="lGone"><input type="checkbox" id="fGone"> Show sold or removed</label>
+      <label class="check" id="lLease"><input type="checkbox" id="fLease"> Show leasehold</label>
       <label class="check"><input type="checkbox" id="fStarred"> Starred only</label>
       <span class="spacer"></span>
       <label class="import">Import flats.json<input type="file" id="importFile" accept=".json,application/json"></label>
@@ -306,6 +307,7 @@ const ppsf = f => f.ppsf || (f.price && f.sqft ? Math.round(f.price / f.sqft) : 
 const isRejected = f => /^reject/i.test(f.status || "");
 const isGround = f => /ground|basement|garden|lower/i.test(f.floor || "");
 const isGone = f => /sold|removed/i.test(f.listingState || "");
+const isFreehold = f => /freehold/i.test(f.tenure || "");
 const statusClass = f => { const s = String(f.status || "").toLowerCase(); return ["shortlist", "open", "check", "reject"].includes(s) ? s : ""; };
 function distance(f) {
   if (typeof f.distance === "number") return f.distance;
@@ -334,7 +336,7 @@ function visible() {
     return !d && (tab === "all" || statusClass(f) === tab) &&
       ($("fGround").checked || !isGround(f)) && ($("fRejected").checked || !isRejected(f)) && ($("fGone").checked || !isGone(f));
   };
-  return flats.filter(f => onPage(f) &&
+  return flats.filter(f => onPage(f) && ($("fLease").checked || isFreehold(f)) &&
     (!area || f.area === area) && (!zone || String(f.zone) === zone) && (!type || f.buildingType === type) &&
     (!maxT || (f.transitMins != null && f.transitMins <= maxT)) && (!maxB || (f.bikeMins != null && f.bikeMins <= maxB)) &&
     (!$("fStarred").checked || stars.has(f.id)));
@@ -490,7 +492,7 @@ $("fSort").value = sortFor(page);
 $("fSort").addEventListener("change", e => store.set("fSort-" + page, e.target.value));
 ["fTransit", "fBike"].forEach(id => { $(id).value = store.get(id, ""); });
 ["fSort", "fArea", "fZone", "fType", "fTransit", "fBike"].forEach(id => $(id).addEventListener("change", e => { store.set(id, e.target.value); shown = PAGE; render(); }));
-["fGround", "fRejected", "fGone", "fStarred"].forEach(id => {
+["fGround", "fRejected", "fGone", "fLease", "fStarred"].forEach(id => {
   $(id).checked = store.get(id, false);
   $(id).addEventListener("change", e => { store.set(id, e.target.checked); shown = PAGE; render(); });
 });
